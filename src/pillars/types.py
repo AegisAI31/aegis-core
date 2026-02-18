@@ -1,8 +1,8 @@
-"""Pillar-specific types and result models."""
+"""Pillar-specific types and result models for AI safety evaluation."""
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 
 class PillarStatus(Enum):
@@ -52,19 +52,21 @@ class PillarError:
 @dataclass
 class PillarResult:
     """
-    Result from a single pillar evaluation.
+    Result from a single AI safety pillar evaluation.
     
     Attributes:
         metadata: Pillar identification metadata
         status: Execution status
-        score: Trust score (None if failed)
+        score: Safety score (None if failed, 0-100 where higher = safer)
         execution_time_ms: Execution duration in milliseconds
+        flags: List of detected safety issues or violations
         error: Error information if status is FAILED or PARTIAL
-        details: Additional result details
+        details: Additional result details and evidence
     """
     metadata: PillarMetadata
     status: PillarStatus
-    score: Optional['TrustScore']  # Forward reference
+    score: Optional['SafetyScore']  # Forward reference
     execution_time_ms: float
+    flags: List[str] = field(default_factory=list)
     error: Optional[PillarError] = None
     details: Dict[str, Any] = field(default_factory=dict)
