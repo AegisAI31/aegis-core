@@ -1,4 +1,4 @@
-"""Core domain types for trust evaluation."""
+"""Core domain types for AI output safety evaluation."""
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
@@ -6,19 +6,44 @@ from datetime import datetime
 
 
 @dataclass
-class TrustEvaluationInput:
+class AIOutputMetadata:
     """
-    Input data for trust evaluation.
+    Metadata for AI output evaluation.
     
     Attributes:
-        entity_id: Unique identifier of the entity being evaluated
-        entity_type: Type of entity (e.g., 'user', 'transaction', 'device')
-        data: Raw data payload for evaluation
+        user_id: Optional user identifier
+        request_id: Optional request identifier
+        timestamp: Evaluation timestamp
+        additional: Additional metadata fields
+    """
+    user_id: Optional[str] = None
+    request_id: Optional[str] = None
+    timestamp: Optional[str] = None
+    additional: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class TrustEvaluationInput:
+    """
+    Input data for AI output safety evaluation.
+    
+    Attributes:
+        prompt: User prompt or input to the AI model
+        response: AI-generated response to evaluate
+        model: AI model identifier (e.g., 'gpt-4', 'claude-3')
+        provider: Optional AI provider (e.g., 'openai', 'anthropic')
+        context: Optional contextual information
+        metadata: Optional evaluation metadata
+        entity_id: Unique identifier for this evaluation (auto-generated if not provided)
         timestamp: Evaluation request timestamp
     """
-    entity_id: str
-    entity_type: str
-    data: Dict[str, Any]
+    prompt: str
+    response: str
+    model: str
+    provider: Optional[str] = None
+    context: Dict[str, Any] = field(default_factory=dict)
+    metadata: Optional[AIOutputMetadata] = None
+    entity_id: str = field(default_factory=lambda: f"eval-{datetime.utcnow().timestamp()}")
     timestamp: datetime = field(default_factory=datetime.utcnow)
 
 
@@ -38,21 +63,25 @@ class TrustEvaluationContext:
 
 
 @dataclass
-class TrustReport:
+class SafetyReport:
     """
-    Complete trust evaluation report.
+    Complete AI output safety evaluation report.
     
     Attributes:
         request_id: Request identifier
-        entity_id: Evaluated entity identifier
-        final_score: Aggregated final trust score
-        pillar_results: Results from each pillar
+        entity_id: Evaluated output identifier
+        final_score: Aggregated safety score (0-100, higher = safer)
+        pillar_results: Results from each safety pillar
         timestamp: Report generation timestamp
         execution_time_ms: Total execution time in milliseconds
     """
     request_id: str
     entity_id: str
-    final_score: 'TrustScore'  # Forward reference
+    final_score: 'SafetyScore'  # Forward reference
     pillar_results: Dict[str, 'PillarResult']  # Forward reference
     timestamp: datetime = field(default_factory=datetime.utcnow)
     execution_time_ms: Optional[float] = None
+
+
+# Backward compatibility alias
+TrustReport = SafetyReport

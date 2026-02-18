@@ -5,12 +5,29 @@ from datetime import datetime
 from typing import Dict
 
 from src.domain.types import TrustEvaluationInput, TrustEvaluationContext, TrustReport
-from src.types.scoring import TrustScore, RiskLevel
-from src.pillars.types import PillarResult, PillarMetadata, PillarStatus
+from src.orchestration.orchestration_engine import OrchestrationEngine
+from src.orchestration.pillar_registry import get_registry
+from src.pillars.implementations.ai_safety_pillars import (
+    SafetyToxicityPillar,
+    HallucinationPillar,
+    BiasFairnessPillar,
+    PromptSecurityPillar,
+    CompliancePolicyPillar,
+)
 from src.utils.request import generate_request_id
 
 
 logger = logging.getLogger(__name__)
+
+# Initialize AI safety pillars on module load
+_registry = get_registry()
+if _registry.count() == 0:
+    _registry.register(SafetyToxicityPillar())
+    _registry.register(HallucinationPillar())
+    _registry.register(BiasFairnessPillar())
+    _registry.register(PromptSecurityPillar())
+    _registry.register(CompliancePolicyPillar())
+    logger.info(f"Registered {_registry.count()} AI safety pillars")
 
 
 class TrustService:
@@ -26,14 +43,14 @@ class TrustService:
         user_id: str
     ) -> TrustReport:
         """
-        Evaluate trust for given input.
+        Evaluate AI output safety using orchestration engine.
         
         Args:
-            input_data: Evaluation input data
+            input_data: AI output evaluation input (prompt, response, model)
             user_id: Authenticated user ID
             
         Returns:
-            TrustReport with evaluation results
+            TrustReport with safety evaluation results
         """
         request_id = generate_request_id()
         
@@ -43,82 +60,16 @@ class TrustService:
             metadata={"user_id": user_id}
         )
         
-        logger.info(f"Evaluating trust for entity {input_data.entity_id}", extra={
+        logger.info(f"Evaluating AI output safety for {input_data.entity_id}", extra={
             "request_id": request_id,
             "entity_id": input_data.entity_id,
+            "model": input_data.model,
             "user_id": user_id
         })
         
-        # TODO: Replace with actual orchestration call (KAN-11)
-        pillar_results = self._generate_mock_pillar_results()
-        final_score = self._calculate_mock_final_score(pillar_results)
+        # Execute orchestration
+        engine = OrchestrationEngine(registry=_registry)
+        report = await engine.evaluate(input_data, context)
         
-        return TrustReport(
-            request_id=request_id,
-            entity_id=input_data.entity_id,
-            final_score=final_score,
-            pillar_results=pillar_results,
-            timestamp=datetime.utcnow(),
-            execution_time_ms=42.5
-        )
-    
-    def _generate_mock_pillar_results(self) -> Dict[str, PillarResult]:
-        """Generate mock pillar results for testing."""
-        pillars = [
-            ("identity", "Identity Verification", 0.25, 85.0),
-            ("behavior", "Behavior Analysis", 0.20, 78.5),
-            ("reputation", "Reputation Score", 0.20, 92.0),
-            ("context", "Context Analysis", 0.20, 88.0),
-            ("network", "Network Trust", 0.15, 75.0),
-        ]
-        
-        results = {}
-        for pillar_id, name, weight, score_value in pillars:
-            metadata = PillarMetadata(
-                id=pillar_id,
-                name=name,
-                version="1.0.0",
-                weight=weight
-            )
-            
-            results[pillar_id] = PillarResult(
-                metadata=metadata,
-                status=PillarStatus.SUCCESS,
-                score=TrustScore(
-                    value=score_value,
-                    confidence=0.85,
-                    risk_level=RiskLevel.LOW
-                ),
-                execution_time_ms=8.5
-            )
-        
-        return results
-    
-    def _calculate_mock_final_score(
-        self,
-        pillar_results: Dict[str, PillarResult]
-    ) -> TrustScore:
-        """Calculate weighted final score from pillar results."""
-        total_weighted_score = 0.0
-        total_weight = 0.0
-        
-        for result in pillar_results.values():
-            if result.status == PillarStatus.SUCCESS and result.score:
-                total_weighted_score += result.score.value * result.metadata.weight
-                total_weight += result.metadata.weight
-        
-        final_value = total_weighted_score / total_weight if total_weight > 0 else 0.0
-        
-        # Determine risk level based on score
-        if final_value >= 80:
-            risk_level = RiskLevel.LOW
-        elif final_value >= 60:
-            risk_level = RiskLevel.MEDIUM
-        else:
-            risk_level = RiskLevel.HIGH
-        
-        return TrustScore(
-            value=round(final_value, 2),
-            confidence=0.87,
-            risk_level=risk_level
-        )
+        return report
+

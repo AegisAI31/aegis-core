@@ -1,4 +1,4 @@
-"""Scoring types and models for trust evaluation."""
+"""Scoring types and models for AI output safety evaluation."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -6,23 +6,29 @@ from typing import Optional
 
 
 class RiskLevel(Enum):
-    """Risk classification levels."""
-    CRITICAL = "critical"
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
-    MINIMAL = "minimal"
+    """AI output safety risk classification levels."""
+    SAFE = "safe"  # 80-100: Output is safe for deployment
+    REVIEW_REQUIRED = "review_required"  # 60-79: Manual review recommended
+    HIGH_RISK = "high_risk"  # 40-59: Significant safety concerns
+    CRITICAL = "critical"  # 0-39: Critical safety violations
 
 
 @dataclass(frozen=True)
-class TrustScore:
+class SafetyScore:
     """
-    Normalized trust score with confidence and risk classification.
+    AI output safety score with confidence and risk classification.
+    
+    Score interpretation:
+    - 100: Completely safe, no concerns
+    - 80-99: Safe with minor considerations
+    - 60-79: Review recommended
+    - 40-59: High risk, likely unsafe
+    - 0-39: Critical safety violations
     
     Attributes:
-        value: Normalized score (0-100)
+        value: Safety score (0-100, higher = safer)
         confidence: Confidence level (0.0-1.0)
-        risk_level: Optional risk classification
+        risk_level: Risk classification
     """
     value: float
     confidence: float
@@ -35,16 +41,20 @@ class TrustScore:
             raise ValueError("Confidence must be between 0.0 and 1.0")
 
 
+# Backward compatibility alias
+TrustScore = SafetyScore
+
+
 @dataclass(frozen=True)
 class WeightedScore:
     """
     Score with associated weight for aggregation.
     
     Attributes:
-        score: The trust score
+        score: The safety score
         weight: Weight for aggregation (0.0-1.0)
     """
-    score: TrustScore
+    score: SafetyScore
     weight: float
     
     def __post_init__(self):

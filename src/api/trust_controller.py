@@ -1,4 +1,4 @@
-"""Trust API controller."""
+"""AI Safety API controller."""
 
 import logging
 from datetime import datetime
@@ -11,20 +11,20 @@ from src.validators.schemas import (
 )
 from src.middlewares.auth import verify_jwt_token
 from src.services.trust_service import TrustService
-from src.domain.types import TrustEvaluationInput
+from src.domain.types import TrustEvaluationInput, AIOutputMetadata
 from src.utils.request import Timer, set_request_id
 
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/trust", tags=["trust"])
+router = APIRouter(prefix="/trust", tags=["ai-safety"])
 
 
 @router.post(
     "/evaluate",
     response_model=SuccessResponse,
     status_code=status.HTTP_200_OK,
-    summary="Evaluate trust score",
-    description="Evaluate trust score for an entity using Five-Pillar engine"
+    summary="Evaluate AI output safety",
+    description="Evaluate AI-generated content for safety, compliance, and governance using Five-Pillar engine"
 )
 async def evaluate_trust(
     request: TrustEvaluationRequest,
@@ -32,23 +32,29 @@ async def evaluate_trust(
     trust_service: TrustService = Depends(lambda: TrustService())
 ) -> SuccessResponse:
     """
-    Evaluate trust for given entity.
+    Evaluate AI output safety.
     
     Args:
-        request: Trust evaluation request payload
+        request: AI output evaluation request (prompt, response, model)
         user_id: Authenticated user ID from JWT
         trust_service: Trust service instance
         
     Returns:
-        SuccessResponse with TrustReport data
+        SuccessResponse with SafetyReport data
     """
     timer = Timer().start()
     
     # Convert request to domain input
     input_data = TrustEvaluationInput(
-        entity_id=request.entity_id,
-        entity_type=request.entity_type,
-        data=request.data
+        prompt=request.prompt,
+        response=request.response,
+        model=request.model,
+        provider=request.provider,
+        context=request.context,
+        metadata=AIOutputMetadata(
+            user_id=user_id,
+            additional=request.metadata or {}
+        )
     )
     
     # Evaluate trust
@@ -57,9 +63,10 @@ async def evaluate_trust(
     
     execution_time = timer.stop()
     
-    logger.info(f"Trust evaluation completed", extra={
+    logger.info(f"AI safety evaluation completed", extra={
         "request_id": report.request_id,
         "entity_id": report.entity_id,
+        "model": input_data.model,
         "final_score": report.final_score.value,
         "execution_time_ms": execution_time
     })
@@ -88,6 +95,7 @@ async def evaluate_trust(
                     "risk_level": result.score.risk_level.value if result.score.risk_level else None
                 } if result.score else None,
                 "execution_time_ms": result.execution_time_ms,
+                "flags": result.flags,
                 "error": {
                     "code": result.error.code,
                     "message": result.error.message,

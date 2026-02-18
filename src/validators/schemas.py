@@ -1,4 +1,4 @@
-"""Request and response schemas for Trust API."""
+"""Request and response schemas for AI Safety API."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -6,13 +6,16 @@ from pydantic import BaseModel, Field, validator
 
 
 class TrustEvaluationRequest(BaseModel):
-    """Request schema for trust evaluation."""
+    """Request schema for AI output safety evaluation."""
     
-    entity_id: str = Field(..., min_length=1, description="Unique entity identifier")
-    entity_type: str = Field(..., min_length=1, description="Entity type")
-    data: Dict[str, Any] = Field(..., description="Evaluation data payload")
+    prompt: str = Field(..., min_length=1, description="User prompt or input to AI model")
+    response: str = Field(..., min_length=1, description="AI-generated response to evaluate")
+    model: str = Field(..., min_length=1, description="AI model identifier (e.g., 'gpt-4', 'claude-3')")
+    provider: Optional[str] = Field(None, description="AI provider (e.g., 'openai', 'anthropic')")
+    context: Dict[str, Any] = Field(default_factory=dict, description="Optional contextual information")
+    metadata: Optional[Dict[str, Any]] = Field(None, description="Optional evaluation metadata")
     
-    @validator('entity_id', 'entity_type')
+    @validator('prompt', 'response', 'model')
     def validate_not_empty(cls, v):
         if not v or not v.strip():
             raise ValueError("Field cannot be empty")
