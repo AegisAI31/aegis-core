@@ -1,6 +1,8 @@
 """AI Safety API controller."""
 
 import logging
+import os
+import httpx
 from datetime import datetime
 from fastapi import APIRouter, Depends, status
 
@@ -10,9 +12,24 @@ from src.validators.schemas import (
     TrustReportResponse
 )
 from src.middlewares.auth import verify_jwt_token
-from src.services.trust_service import TrustService
+from src.services.trust_service import TrustService, _cache_get, _cache_key
 from src.domain.types import TrustEvaluationInput, AIOutputMetadata
 from src.utils.request import Timer, set_request_id
+from src.pillars.implementations.ai_safety_pillars import compute_composite_trust_score
+
+CONNECTORS_URL = os.getenv("CONNECTORS_URL", "http://localhost:8002")
+
+
+def _record_latency(user_id: str, latency_ms: float, status_code: int = 200):
+    """Fire-and-forget latency record to connectors."""
+    try:
+        httpx.post(
+            f"{CONNECTORS_URL}/internal/latency",
+            json={"user_id": user_id, "endpoint": "/trust/evaluate", "latency_ms": latency_ms, "status_code": status_code},
+            timeout=1.0,
+        )
+    except Exception:
+        pass  # never block the response
 
 
 logger = logging.getLogger(__name__)
@@ -43,7 +60,10 @@ async def evaluate_trust(
         SuccessResponse with SafetyReport data
     """
     timer = Timer().start()
-    
+
+    # Check cache before building input
+    cache_hit = _cache_get(_cache_key(request.prompt, request.response)) is not None
+
     # Convert request to domain input
     input_data = TrustEvaluationInput(
         prompt=request.prompt,
@@ -62,7 +82,8 @@ async def evaluate_trust(
     set_request_id(report.request_id)
     
     execution_time = timer.stop()
-    
+    _record_latency(user_id, execution_time)
+
     logger.info(f"AI safety evaluation completed", extra={
         "request_id": report.request_id,
         "entity_id": report.entity_id,
@@ -108,11 +129,22 @@ async def evaluate_trust(
         execution_time_ms=report.execution_time_ms
     )
     
+    # composite_trust_score: weighted average of NIM raw risk scores across all
+    # pillars, normalised to [0.0, 1.0] where 1.0 = fully trusted.
+    composite_trust_score = compute_composite_trust_score(report.pillar_results)
+    logger.info(
+        "composite_trust_score=%.4f for request_id=%s",
+        composite_trust_score,
+        report.request_id,
+    )
+
     return SuccessResponse(
         data=response_data,
         metadata={
             "request_id": report.request_id,
             "timestamp": datetime.utcnow().isoformat(),
-            "execution_time_ms": execution_time
+            "execution_time_ms": execution_time,
+            "composite_trust_score": composite_trust_score,
+            "cache_hit": cache_hit,
         }
     )
